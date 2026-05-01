@@ -1,0 +1,118 @@
+focus-tracker-extension
+│
+├── manifest.json
+├── background.js
+├── popup.html
+└── popup.js
+{
+  "manifest_version": 3,
+  "name": "Focus Screen Tracker",
+  "version": "1.0",
+  "description": "Track time spent on websites and improve focus",
+  "permissions": ["tabs", "storage", "activeTab"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
+let activeTabId = null;
+let startTime = null;
+
+function getDomain(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+async function saveTime(tabId) {
+  const now = Date.now();
+
+  if (activeTabId && startTime) {
+    const timeSpent = now - startTime;
+
+    chrome.tabs.get(activeTabId, (tab) => {
+      if (!tab || !tab.url) return;
+
+      const domain = getDomain(tab.url);
+      if (!domain) return;
+
+      chrome.storage.local.get([domain], (data) => {
+        let oldTime = data[domain] || 0;
+
+        chrome.storage.local.set({
+          [domain]: oldTime + timeSpent
+        });
+      });
+    });
+  }
+
+  activeTabId = tabId;
+  startTime = now;
+}
+
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  saveTime(activeInfo.tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === "complete" && tab.active) {
+    saveTime(tabId);
+  }
+});
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Focus Tracker</title>
+  <style>
+    body {
+      font-family: Arial;
+      width: 260px;
+      padding: 10px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    .site {
+      margin: 6px 0;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h2>Screen Time</h2>
+  <div id="list">Loading...</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
+function format(ms) {
+  let minutes = Math.floor(ms / 60000);
+  let hours = Math.floor(minutes / 60);
+  minutes = minutes % 60;
+  return `${hours}h ${minutes}m`;
+}
+
+chrome.storage.local.get(null, (data) => {
+  const list = document.getElementById("list");
+  const entries = Object.entries(data);
+
+  if (entries.length === 0) {
+    list.innerHTML = "No data yet";
+    return;
+  }
+
+  entries.sort((a, b) => b[1] - a[1]);
+
+  list.innerHTML = "";
+
+  entries.forEach(([site, time]) => {
+    const div = document.createElement("div");
+    div.className = "site";
+    div.innerText = `${site} → ${format(time)}`;
+    list.appendChild(div);
+  });
+});
